@@ -7,7 +7,6 @@ from user_service.libs.decorators import (
     error_handler_decorator,
     authentication_required,
 )
-import urllib.parse as url_parser
 from django.views.decorators.http import require_http_methods
 from user_service.middlewares.request import (
     get_headers_dict,
@@ -15,6 +14,7 @@ from user_service.middlewares.request import (
 )
 from user_service.middlewares.client_id import get_client_id_from_request
 from user_service.libs.utils import create_json_response
+from user_service.libs.terminology_service import TerminologyService, github_issue_repository
 from django.conf import settings
 import json
 from django.http import HttpResponseBadRequest, HttpResponseServerError
@@ -30,19 +30,23 @@ def ping(request):
 @require_http_methods(["GET"])
 def get_issues_for_ontology(request):
     args = request.GET
-    issue_path = args.get("path")
-    issue_path = url_parser.unquote(issue_path)
+    ontology_id = args.get("ontology_id", "").strip()
+    if not ontology_id:
+        return HttpResponseBadRequest("ontology_id is required")
+    ontology = TerminologyService().fetch_ontology(ontology_id)
+    repository = github_issue_repository(ontology)
+    if not repository:
+        return create_json_response({"issues": [], "hosted_on_github": False})
+    issue_path = repository + "/issues"
     issue_state = args.get("state")
     issue_type = args.get("type")
     if issue_type == "pr":
         issue_path = issue_path.replace("/issues", "/pulls")
-    if issue_path[len(issue_path) - 1] == "/":
-        issue_path = issue_path[: len(issue_path) - 1]
     page_size = args.get("size")
     page_number = args.get("page")
     url = (
-        settings.GITHUB_REPOS_URL
-        + issue_path
+        settings.GITHUB_REPOS_URL.rstrip("/")
+        + "/" + issue_path
         + "?state={state}&per_page={size}&page={page}"
     )
     url = url.format(state=issue_state, size=page_size, page=page_number)
@@ -55,12 +59,11 @@ def get_issues_for_ontology(request):
             if issue_type == "pr" or (
                 issue_type == "issue" and "pull_request" not in issue.keys()
             ):
-                issue = GithubLib.get_labels_for_issue(issue=issue)
                 issues_list.append(issue)
 
-        return create_json_response({"issues": issues_list})
+        return create_json_response({"issues": issues_list, "hosted_on_github": True})
 
-    return create_json_response({"issues": []})
+    return create_json_response({"issues": [], "hosted_on_github": True})
 
 
 @error_handler_decorator

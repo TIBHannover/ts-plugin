@@ -38,3 +38,29 @@ def github_repository(ontology):
                     and re.fullmatch(r"[A-Za-z0-9_.-]+", owner) and re.fullmatch(r"[A-Za-z0-9_.-]+", repo)):
                 return f"{owner}/{repo}"
     return ""
+
+
+def github_issue_repository(ontology):
+    for field in (
+        "tracker", "versioned_url", "http://www.w3.org/2002/07/owl#versionIRI",
+        "versionIRI", "versionIri", "homepage",
+    ):
+        urls = ontology.get(field) or []
+        for url in urls if isinstance(urls, list) else [urls]:
+            if not isinstance(url, str):
+                continue
+            try:
+                parsed = urlsplit(url.strip())
+            except ValueError:
+                continue
+            if parsed.scheme == "http":
+                parsed = parsed._replace(scheme="https")
+            if field == "tracker":
+                if parsed.path.strip("/").split("/")[2:3] != ["issues"]:
+                    continue
+            elif parsed.netloc.lower() == "raw.githubusercontent.com":
+                parsed = parsed._replace(netloc="github.com")
+            repository = github_repository({"tracker": parsed.geturl()})
+            if repository:
+                return repository
+    return ""
